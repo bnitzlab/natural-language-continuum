@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interconcept Space</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <p id="explanation" aria-live="polite" aria-atomic="true">
+      <strong></strong>
+      <span></span>
+    </p>
+    <div class="plane">
+      <button id="grid" type="button" aria-label="Activation grid" aria-describedby="instructions">
+        <svg width="225" height="225" viewBox="0 0 225 225" shape-rendering="crispEdges" aria-hidden="true">
+          <path id="lines" stroke="black" fill="none"/>
+          <path id="explored"/>
+          <rect id="selection" width="10" height="10" stroke="black" stroke-width="2" fill="none"/>
+          <rect id="cursor" width="4" height="4" fill="none"/>
+        </svg>
+      </button>
+      <span id="instructions" hidden>Move with the arrow keys. Press Enter to select a point.</span>
+      <label class="horizontal"><select id="x" aria-label="Horizontal dimension"></select></label>
+      <label class="vertical"><select id="y" aria-label="Vertical dimension"></select></label>
+    </div>
+  </main>
+</body>
+</html>
