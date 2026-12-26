@@ -3,60 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
   <title>The natural language continuum</title>
   <link rel="icon" href="bnitz-rosette.svg">
-  <link rel="stylesheet" href="style.css?v=18">
-  <script src="app.js?v=15" defer></script>
+  <link rel="stylesheet" href="style.css?v=19">
+  <script src="app.js?v=16" defer></script>
 </head>
 <body>
   <main>
     <header>
       <img src="bnitz-rosette.svg" width="24" height="24" alt="BNITZ">
-      <button id="random" type="button" aria-label="Random vector">
-        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-          <rect x="2.5" y="2.5" width="15" height="15" rx="2"/>
-          <path d="M6 6h.01M14 6h.01M10 10h.01M6 14h.01M14 14h.01" stroke-width="2.1" stroke-linecap="round"/>
-        </svg>
-      </button>
-      <input id="file" type="file" accept=".json,application/json" hidden>
-      <button id="import" type="button" aria-label="Import vector">
-        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-          <path d="M3 12v5h14v-5M10 2v10M6 8l4 4 4-4"/>
-        </svg>
-      </button>
-      <button id="export" type="button" aria-label="Export vector">
-        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-          <path d="M3 12v5h14v-5M10 13V3M6 7l4-4 4 4"/>
-        </svg>
-      </button>
-      <span role="alert" id="file-error"></span>
+      <div class="mix">
+        <button id="left" aria-haspopup="listbox" aria-expanded="false" aria-controls="choices" disabled></button>
+        <input id="mix" type="range" min="0" max="100" step="1" value="0" autocomplete="off" aria-label="Interpolate between concepts" disabled>
+        <button id="right" aria-haspopup="listbox" aria-expanded="false" aria-controls="choices" disabled></button>
+        <div id="choices" role="listbox" hidden></div>
+      </div>
     </header>
     <div class="landscape">
-      <input id="dimension" type="range" min="1" max="3584" value="1" step="1" autocomplete="off" aria-label="Browse dimensions" aria-describedby="instructions">
-      <span id="edit-marks" aria-hidden="true"></span>
-      <span id="browse-index" aria-hidden="true" hidden></span>
-      <form id="finder" role="search" aria-label="Find dimension">
-        <button type="submit" aria-label="Go to dimension" aria-controls="query" aria-expanded="false">
-          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5"/><path d="M10 10l5 5"/></svg>
-        </button>
-        <input id="query" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" placeholder="1–3584" aria-label="Dimension number" aria-describedby="finder-error" hidden>
-        <span id="finder-error" role="alert" hidden>Enter 1–3584</span>
-      </form>
-      <button id="minus" type="button" aria-label="Decrease by one" aria-keyshortcuts="-">−</button>
-      <div id="field" role="group" aria-label="Activation vector" aria-describedby="instructions"></div>
-      <button id="plus" type="button" aria-label="Increase by one" aria-keyshortcuts="+">+</button>
+      <input id="dimension" type="range" min="1" max="3584" step="1" value="1792" autocomplete="off" aria-label="Browse dimensions" aria-orientation="vertical" disabled>
+      <div id="field" role="img" aria-label="Interpolated activation vector"></div>
     </div>
-    <section aria-label="Vector changes and explanation">
-      <p id="explanation" aria-live="polite" aria-atomic="true"></p>
-      <div id="actions" hidden>
-        <button id="confirm" type="button" aria-label="Confirm changes (V)" aria-keyshortcuts="V">
-          <svg width="16" height="16" aria-hidden="true"><path d="M2 8l4 4 8-8"/></svg>
-        </button>
-        <button id="discard" type="button" aria-label="Discard changes (X)" aria-keyshortcuts="X">
-          <svg width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg>
-        </button>
-      </div>
-      <p id="instructions" hidden>Up and down select a dimension. Plus and minus change its level from 0 to 31. Press V to explain all 3,584 levels or X to discard edits. Export and import vectors as JSON.</p>
+    <section aria-label="Interpretation">
+      <p id="explanation" aria-live="polite" aria-atomic="true">Loading…</p>
+      <button id="retry" hidden>Try again</button>
     </section>
   </main>
 </body>

@@ -1,339 +1,242 @@
 "use strict";
 
+const left = document.querySelector("#left");
+const right = document.querySelector("#right");
+const choices = document.querySelector("#choices");
+const mix = document.querySelector("#mix");
+const explanation = document.querySelector("#explanation");
+const retry = document.querySelector("#retry");
 const field = document.querySelector("#field");
 const browse = document.querySelector("#dimension");
-const editMarks = document.querySelector("#edit-marks");
-const browseIndex = document.querySelector("#browse-index");
-const finder = document.querySelector("#finder");
-const finderButton = finder.querySelector("button");
-const query = document.querySelector("#query");
-const finderError = document.querySelector("#finder-error");
-const actions = document.querySelector("#actions");
-const minus = document.querySelector("#minus");
-const plus = document.querySelector("#plus");
-const confirmButton = document.querySelector("#confirm");
-const discardButton = document.querySelector("#discard");
-const explanation = document.querySelector("#explanation");
 const dimensions = Number(browse.max);
-const maxLevel = 31;
-const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
+let concepts, vectors, bounds, pair;
+let pitch, half, drag;
+let selected = Number(browse.value) - 1;
 
-let selected = 0;
-let half, pitch, drag, hideIndex;
-
-// Randomize the starting contour without changing the selected dimension.
-function randomVector() {
-  const waveOffset = Math.floor(Math.random() * dimensions);
-  return Array.from({ length: dimensions }, (_, i) => {
-    const t = i - waveOffset;
-    const wave = .49 + .24 * Math.cos(.214 * t + .38) + .105 * Math.cos(.411 * t + 1.12)
-      + .062 * Math.sin(.691 * t - .52) + .17 * (Math.random() - .5);
-    return clamp(Math.round(wave * maxLevel), 0, maxLevel);
-  });
+async function read(path) {
+  const response = await fetch(path, { signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error(path);
+  return path.endsWith(".bin") ? new Float32Array(await response.arrayBuffer()) : response.json();
 }
 
-let confirmed = randomVector();
-let vector = confirmed.slice();
+function show(text, failed = false) {
+  retry.hidden = !failed;
+  if (text === explanation.textContent) return;
+  explanation.textContent = text;
+  explanation.parentElement.scrollTop = 0;
+}
 
-const api = "https://bnitz-continuum.enricobottazzi.workers.dev";
-const file = document.querySelector("#file");
-const fileError = document.querySelector("#file-error");
-const cache = new Map();
-let controller;
-let confirmedText = "";
+async function initialize() {
+  show("Loading…");
+  try {
+    [concepts, vectors, bounds] = await Promise.all([
+      read("concepts.json"), read("vectors.bin"), read("bounds.bin"),
+    ]);
+    if (concepts.length !== 100 || vectors.length !== dimensions * 100 || bounds.length !== dimensions * 2) {
+      throw new Error("Incomplete data");
+    }
+  } catch {
+    show("Couldn’t load the concepts.", true);
+    return;
+  }
 
-function replaceVector(next) {
-  controller?.abort();
-  controller = null;
-  confirmed = next;
-  vector = next.slice();
-  confirmedText = "";
-  fileError.textContent = "";
-  updateActions();
+  choices.replaceChildren(...concepts.map(({ label }, index) => {
+    const option = document.createElement("div");
+    option.setAttribute("role", "option");
+    option.tabIndex = -1;
+    option.dataset.index = index;
+    option.textContent = label;
+    return option;
+  }).sort((a, b) => a.textContent.localeCompare(b.textContent, "en")));
+
+  setEndpoint(left, 7);
+  setEndpoint(right, 11);
+  for (const control of [left, right, mix, browse]) control.disabled = false;
+  mix.value = 0;
+  layout();
+  new ResizeObserver(layout).observe(field);
+  loadPair();
+}
+
+function setEndpoint(button, index) {
+  button.value = index;
+  button.textContent = concepts[index].label;
+  button.setAttribute("aria-label", (button === left ? "Left" : "Right") + " concept, " + button.textContent);
+}
+
+// One static file per lower endpoint. Reversing the pair reuses the same
+// explanations and float32 operations in the original generation order.
+async function loadPair() {
+  const a = Number(left.value), b = Number(right.value);
+  const current = { low: Math.min(a, b), high: Math.max(a, b), reversed: a > b };
+  pair = current;
+  render();
+  try {
+    const group = await read("pairs/" + current.low + ".json");
+    current.sentences = group[current.high];
+    if (current.sentences?.length !== 99) throw new Error("Incomplete pair");
+  } catch {
+    current.failed = true;
+  }
+  if (current === pair) render();
+}
+
+function render() {
+  const step = Number(mix.value);
+  const amount = pair.reversed ? 100 - step : step;
+  mix.setAttribute("aria-valuetext", (100 - step) + "% " + left.textContent + ", " + step + "% " + right.textContent);
+  if (amount === 0) show(concepts[pair.low].sentence);
+  else if (amount === 100) show(concepts[pair.high].sentence);
+  else if (pair.failed) show("Couldn’t load this blend.", true);
+  else show(pair.sentences?.[amount - 1] ?? "Loading…");
+
+  const alpha = amount / 100;
+  pair.lowWeight = Math.fround(1 - alpha);
+  pair.highWeight = Math.fround(alpha);
   draw();
 }
 
-document.querySelector("#random").addEventListener("click", () => replaceVector(randomVector()));
+retry.addEventListener("click", () => pair ? loadPair() : initialize());
+mix.addEventListener("input", render);
 
-document.querySelector("#export").addEventListener("click", () => {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(vector)], { type: "application/json" }));
-  link.download = "continuum.json";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-});
+let trigger, typed = "", lastKeyTime = 0;
 
-document.querySelector("#import").addEventListener("click", () => file.click());
-file.addEventListener("change", async () => {
-  const input = file.files[0];
-  if (!input) return;
-  file.value = "";
-  try {
-    if (input.size > 65536) throw new Error();
-    const next = JSON.parse(await input.text());
-    if (!Array.isArray(next) || next.length !== dimensions ||
-        !next.every(n => Number.isInteger(n) && n >= 0 && n <= maxLevel)) throw new Error();
-    replaceVector(next);
-    // A file can retrieve a saved point, but never start a paid job on its own.
-    explain(false);
-  } catch {
-    fileError.textContent = "Choose a JSON array of 3,584 levels from 0 to 31.";
+function closeChoices(restoreFocus = false) {
+  if (!trigger) return;
+  choices.hidden = true;
+  trigger.setAttribute("aria-expanded", "false");
+  if (restoreFocus) trigger.focus({ preventScroll: true });
+  trigger = null;
+}
+
+function openChoices(button) {
+  if (trigger === button) return closeChoices();
+  closeChoices();
+  trigger = button;
+  typed = "";
+  trigger.setAttribute("aria-expanded", "true");
+  choices.setAttribute("aria-label", button === left ? "Left concept" : "Right concept");
+  const other = button === left ? right : left;
+  let current;
+  for (const option of choices.children) {
+    const index = option.dataset.index;
+    option.setAttribute("aria-selected", index === trigger.value);
+    option.setAttribute("aria-disabled", index === other.value);
+    if (index === trigger.value) current = option;
   }
+  choices.hidden = false;
+  choices.scrollTop = current.offsetTop - (choices.clientHeight - current.offsetHeight) / 2;
+  current.focus({ preventScroll: true });
+}
+
+function choose(option) {
+  if (!option || option.getAttribute("aria-disabled") === "true") return;
+  setEndpoint(trigger, option.dataset.index);
+  mix.value = trigger === left ? 0 : 100;
+  closeChoices(true);
+  loadPair();
+}
+
+for (const button of [left, right]) {
+  button.addEventListener("click", () => openChoices(button));
+}
+document.addEventListener("pointerdown", event => {
+  if (trigger && !choices.contains(event.target) && event.target !== trigger) closeChoices();
 });
-
-function drawRow(row, i) {
-  row.hidden = i < 0 || i >= dimensions;
-  if (row.hidden) return;
-  row.setAttribute("aria-label", "Dimension " + (i + 1));
-  row.setAttribute("aria-valuenow", vector[i]);
-  row.style.setProperty("--position", vector[i] / maxLevel);
-  row.style.setProperty("--start", 100 * confirmed[i] / maxLevel + "%");
-  row.classList.toggle("changed", confirmed[i] !== vector[i]);
-}
-
-function controls() {
-  browse.value = selected + 1;
-  browse.setAttribute("aria-valuetext", "Dimension " + (selected + 1) + ", level " + vector[selected]);
-  minus.disabled = vector[selected] === 0;
-  plus.disabled = vector[selected] === maxLevel;
-}
+choices.addEventListener("click", event => choose(event.target.closest('[role="option"]')));
+choices.addEventListener("keydown", event => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const items = [...choices.querySelectorAll('[aria-disabled="false"]')];
+  const index = items.indexOf(event.target);
+  let next;
+  switch (event.key) {
+    case "ArrowDown": next = items[Math.min(items.length - 1, index + 1)]; break;
+    case "ArrowUp": next = items[Math.max(0, index - 1)]; break;
+    case "Home": next = items[0]; break;
+    case "End": next = items.at(-1); break;
+    case "Enter": case " ": choose(items[index]); break;
+    case "Escape": closeChoices(true); break;
+    case "Tab": closeChoices(true); return;
+    default:
+      if (event.key.length !== 1) return;
+      if (event.timeStamp - lastKeyTime > 750) typed = "";
+      typed += event.key.toLowerCase();
+      lastKeyTime = event.timeStamp;
+      next = items.find(item => item.textContent.toLowerCase().startsWith(typed));
+  }
+  event.preventDefault();
+  next?.focus({ preventScroll: true });
+  next?.scrollIntoView({ block: "nearest" });
+});
 
 function draw() {
-  for (let k = 0; k < field.children.length; k++) {
-    drawRow(field.children[k], selected - half + k);
+  if (!pair) return;
+  const first = clamp(selected - half, 0, dimensions - field.childElementCount);
+  for (let k = 0; k < field.childElementCount; k++) {
+    const d = first + k;
+    const a = Math.fround(pair.lowWeight * vectors[pair.low * dimensions + d]);
+    const b = Math.fround(pair.highWeight * vectors[pair.high * dimensions + d]);
+    const value = Math.fround(a + b);
+    const position = (value - bounds[d]) / (bounds[dimensions + d] - bounds[d]);
+    field.children[k].style.setProperty("--position", clamp(position, 0, 1));
   }
-  controls();
+  browse.value = selected + 1;
+  browse.setAttribute("aria-valuetext", "Dimension " + (selected + 1) + " of " + dimensions);
+  field.setAttribute("aria-label", "Interpolated vector, dimensions " + (first + 1) + " to " + (first + field.childElementCount));
 }
 
-// An odd number of rows keeps the selected dimension in the middle.
 function layout() {
   pitch = parseFloat(getComputedStyle(field).getPropertyValue("--pitch"));
   half = Math.floor((field.clientHeight / pitch - 1) / 2);
   const rows = document.createDocumentFragment();
-  for (let k = 0; k < 2 * half + 1; k++) {
-    const row = document.createElement("span");
-    row.setAttribute("role", "meter");
-    row.setAttribute("aria-valuemin", 0);
-    row.setAttribute("aria-valuemax", maxLevel);
-    if (k === half) row.classList.add("active");
-    rows.append(row);
-  }
+  for (let k = 0; k < 2 * half + 1; k++) rows.append(document.createElement("span"));
   field.replaceChildren(rows);
   draw();
 }
 
-function select(i) {
-  const next = clamp(i, 0, dimensions - 1);
-  if (next === selected) return;
-  selected = next;
+function select(index) {
+  selected = clamp(index, 0, dimensions - 1);
   draw();
-  showIndex();
 }
-
-function showIndex() {
-  browseIndex.textContent = selected + 1;
-  browseIndex.style.setProperty("--position", selected / (dimensions - 1));
-  browseIndex.hidden = false;
-  clearTimeout(hideIndex);
-  hideIndex = setTimeout(() => { browseIndex.hidden = true; }, 1200);
-}
-
-function updateActions(message = "") {
-  controller?.abort();
-  controller = null;
-  editMarks.replaceChildren();
-  vector.forEach((value, i) => {
-    if (value === confirmed[i]) return;
-    const mark = document.createElement("span");
-    mark.style.top = 100 * i / (dimensions - 1) + "%";
-    editMarks.append(mark);
-  });
-  const pending = editMarks.childElementCount > 0;
-  actions.hidden = !pending && !!confirmedText;
-  confirmButton.hidden = false;
-  discardButton.hidden = !pending;
-  explanation.textContent = message || (pending ? "" : confirmedText);
-  explanation.parentElement.scrollTop = 0;
-}
-
-function step(delta) {
-  fileError.textContent = "";
-  vector[selected] += delta;
-  updateActions();
-  drawRow(field.children[half], selected);
-  controls();
-}
-
 browse.addEventListener("input", () => select(Number(browse.value) - 1));
-browse.addEventListener("click", showIndex);
-
-function closeFinder() {
-  query.hidden = true;
-  query.value = "";
-  finderError.hidden = true;
-  finderButton.setAttribute("aria-expanded", "false");
-}
-
-finder.addEventListener("submit", event => {
-  event.preventDefault();
-  if (query.hidden) {
-    query.hidden = false;
-    finderButton.setAttribute("aria-expanded", "true");
-    query.focus();
-    return;
-  }
-  const text = query.value.trim();
-  if (!text) return closeFinder();
-  const number = Number(text);
-  if (!/^\d+$/.test(text) || number < 1 || number > dimensions) {
-    finderError.hidden = false;
-    query.focus();
-    query.select();
-    return;
-  }
-  if (number === selected + 1) showIndex();
-  else select(number - 1);
-  closeFinder();
-  browse.focus({ preventScroll: true });
-});
-query.addEventListener("input", () => { finderError.hidden = true; });
-finder.addEventListener("keydown", event => {
-  if (event.key === "Escape") {
-    closeFinder();
-    finderButton.focus();
-  }
-});
-finder.addEventListener("focusout", event => {
-  if (event.relatedTarget && !finder.contains(event.relatedTarget)) closeFinder();
-});
-document.addEventListener("pointerdown", event => {
-  if (!query.hidden && !finder.contains(event.target)) closeFinder();
-});
-
-minus.addEventListener("click", () => step(-1));
-plus.addEventListener("click", () => step(1));
 
 field.addEventListener("wheel", event => {
   if (event.ctrlKey || !event.deltaY || drag) return;
   event.preventDefault();
-  const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * pitch;
+  const pixels = event.deltaMode ? event.deltaY * pitch : event.deltaY;
   select(selected + Math.sign(pixels) * Math.max(1, Math.round(Math.abs(pixels) / pitch)));
 }, { passive: false });
 
 field.addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.button !== 0 || drag) return;
-  event.preventDefault();
-  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, selected, axis: null };
+  drag = { id: event.pointerId, y: event.clientY, selected };
   field.setPointerCapture(event.pointerId);
 });
-
-function move(event) {
-  if (!drag || event.pointerId !== drag.id) return;
-  const dx = event.clientX - drag.x;
-  const dy = event.clientY - drag.y;
-  if (!drag.axis && Math.max(Math.abs(dx), Math.abs(dy)) > 4) {
-    drag.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
-    field.classList.toggle("scrolling", drag.axis === "y");
-  }
-  if (drag.axis === "y") select(drag.selected - Math.round(dy / pitch));
-}
-
-field.addEventListener("pointermove", move);
-field.addEventListener("pointerup", event => {
-  if (!drag || event.pointerId !== drag.id) return;
-  move(event);
+field.addEventListener("pointermove", event => {
+  if (event.pointerId !== drag?.id) return;
+  const delta = Math.round((drag.y - event.clientY) / pitch);
+  field.classList.toggle("scrolling", !!delta);
+  select(drag.selected + delta);
+});
+field.addEventListener("lostpointercapture", () => {
   drag = null;
   field.classList.remove("scrolling");
 });
-
-function cancelDrag() {
-  if (!drag) return;
-  select(drag.selected);
-  drag = null;
-  field.classList.remove("scrolling");
-}
-field.addEventListener("lostpointercapture", cancelDrag);
-field.addEventListener("pointercancel", cancelDrag);
-
-async function explain(create) {
-  if (drag || actions.hidden || controller) return;
-  const key = vector.map(v => v.toString(32)).join("");
-  controller = new AbortController();
-  const { signal } = controller;
-  let text = cache.get(key);
-  let path = create ? "/explain" : "/status";
-  const started = Date.now();
-  let message = "Couldn’t load an explanation. Try again.";
-  try {
-    confirmButton.hidden = true;
-    explanation.textContent = create ? "Generating…" : "Checking…";
-    while (!text) {
-      signal.throwIfAborted();
-      const response = await fetch(api + path, {
-        method: "POST", body: key, signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
-      });
-      if (response.status === 404 && !create) {
-        if (!signal.aborted) updateActions();
-        return;
-      }
-      if (response.status === 429) message = "Try again in a minute.";
-      if (response.status === 503) message = "The verbalizer is offline.";
-      if (!response.ok) throw new Error();
-      if (response.status === 202) {
-        path = "/status";
-        explanation.textContent = Date.now() - started > 10000
-          ? "Generating… A cold start can take a couple of minutes." : "Generating…";
-        await new Promise(resolve => setTimeout(resolve, 1500));
-        continue;
-      }
-      text = (await response.json()).explanation;
-      if (typeof text !== "string" || !text.trim()) throw new Error();
-      cache.set(key, text);
-    }
-    if (signal.aborted) return;
-    confirmed = vector.slice();
-    confirmedText = text;
-    updateActions();
-    draw();
-  } catch {
-    if (!signal.aborted) updateActions(message);
-  }
-}
-
-function confirmVector() {
-  explain(true);
-}
-
-function discardChanges() {
-  if (drag || actions.hidden || discardButton.hidden) return;
-  vector = confirmed.slice();
-  updateActions();
-  draw();
-}
-
-confirmButton.addEventListener("click", confirmVector);
-discardButton.addEventListener("click", discardChanges);
 document.addEventListener("keydown", event => {
-  if (event.target === query) return;
-  if (event.altKey || event.ctrlKey || event.metaKey || drag) return;
-  switch (event.key.toLowerCase()) {
-    case "v": if (!event.repeat) confirmVector(); break;
-    case "x": if (!event.repeat) discardChanges(); break;
-    case "+": plus.click(); break;
-    case "-": minus.click(); break;
-    case "arrowup": select(selected - 1); break;
-    case "arrowdown": select(selected + 1); break;
-    default: return;
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || drag || trigger || !pair) return;
+  if ((event.target === left || event.target === right) && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+    openChoices(event.target);
+  } else {
+    switch (event.key) {
+      case "ArrowUp": select(selected - 1); break;
+      case "ArrowDown": select(selected + 1); break;
+      case "ArrowLeft": mix.stepDown(); render(); break;
+      case "ArrowRight": mix.stepUp(); render(); break;
+      default: return;
+    }
   }
   event.preventDefault();
 });
 
-layout();
-updateActions();
-window.addEventListener("pageshow", event => {
-  if (event.persisted) select(0);
-});
-new ResizeObserver(() => {
-  cancelDrag();
-  layout();
-}).observe(field);
+initialize();
