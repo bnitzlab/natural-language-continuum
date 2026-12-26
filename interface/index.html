@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Dimensions of Natural Language</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <div class="landscape">
+      <input id="dimension" type="range" min="1" max="3584" step="1" aria-label="Browse dimensions">
+      <button id="minus" type="button" aria-label="Decrease by one" aria-keyshortcuts="-">−</button>
+      <div id="field" role="group" aria-label="Activation vector" aria-describedby="instructions"></div>
+      <button id="plus" type="button" aria-label="Increase by one" aria-keyshortcuts="+">+</button>
+    </div>
+    <section aria-label="Selected dimension">
+      <div class="controls">
+        <span class="variable"><var>x</var><sub id="index"></sub></span>
+        <span>=</span>
+        <output id="level" aria-label="Level"></output>
+        <button id="confirm" type="button" aria-label="Confirm vector (V)" aria-keyshortcuts="V">✓</button>
+      </div>
+      <p id="explanation" aria-live="polite" aria-atomic="true">Press V to explain.</p>
+      <p id="instructions" hidden>Up and down select a dimension. Plus and minus change its level from 0 to 31. Press V to confirm the whole vector.</p>
+    </section>
+  </main>
+</body>
+</html>
