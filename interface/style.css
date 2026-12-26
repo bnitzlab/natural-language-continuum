@@ -1,4 +1,6 @@
 :root {
+  --edit-mark: #50769b;
+  --edit-row: #d1e2f1;
   color-scheme: light;
   font: 16px "Times New Roman", Times, serif;
   color: black;
@@ -15,29 +17,38 @@ body {
 }
 
 main {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(300px, 430px) 224px;
-  gap: clamp(20px, 4vw, 54px);
+  grid-template-columns: minmax(0, 430px) min(31%, 224px);
+  justify-content: end;
   align-items: center;
-  padding: 28px 16px;
+  width: min(100%, 866px);
+  padding: 100px 16px 56px;
 }
 
+header {
+  position: absolute;
+  inset: 4px 0 auto;
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  justify-content: center;
+  place-items: center;
+}
+
+header img { grid-column: 1 / -1; margin-block: 10px; }
+
 .landscape {
+  --thumb-height: 22px;
+  position: relative;
   display: grid;
   grid-template-columns: 44px 44px minmax(0, 1fr) 44px;
   grid-template-rows: minmax(0, 1fr);
-  height: clamp(320px, 78svh, 680px);
+  height: clamp(320px, min(78svh, 100svh - 156px), 680px);
   user-select: none;
   -webkit-user-select: none;
 }
 
-.landscape button {
-  align-self: center;
-  transform: translateY(var(--row-offset, 0px));
-}
-
-var { font-size: 1.15em; }
-sub { font-size: .8em; }
+.landscape button { align-self: center; }
 
 input[type="range"] {
   appearance: none;
@@ -47,7 +58,6 @@ input[type="range"] {
   border-radius: 0;
   color: inherit;
   background: transparent;
-  outline-offset: 2px;
 }
 
 #dimension {
@@ -60,78 +70,129 @@ input[type="range"] {
   cursor: ns-resize;
   touch-action: none;
   --width: 9px;
-  --height: 22px;
 }
+
+#edit-marks {
+  position: absolute;
+  inset-block: calc(var(--thumb-height) / 2);
+  left: 14px;
+  width: 16px;
+  pointer-events: none;
+}
+
+#edit-marks span {
+  position: absolute;
+  width: 100%;
+  height: 3px;
+  transform: translateY(-50%);
+  background: var(--edit-mark);
+}
+
+#browse-index {
+  position: absolute;
+  left: 31px;
+  top: calc((100% - var(--thumb-height)) * var(--position));
+  font-size: 13px;
+  line-height: var(--thumb-height);
+  pointer-events: none;
+}
+
+#finder {
+  position: absolute;
+  top: 100%;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+#query {
+  width: 54px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid;
+  border-radius: 0;
+  font: inherit;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#finder button { color: #555; }
+#finder-error { margin-left: 8px; font-size: 14px; }
 
 input::-webkit-slider-thumb {
   appearance: none;
   width: var(--width);
-  height: var(--height);
+  height: var(--thumb-height);
   background: black;
   border: 0;
   border-radius: 0;
-  box-shadow: var(--ring, none);
 }
 
 input::-moz-range-thumb {
   width: var(--width);
-  height: var(--height);
+  height: var(--thumb-height);
   background: black;
   border: 0;
   border-radius: 0;
-  box-shadow: var(--ring, none);
 }
 
 input::-moz-range-track { background: transparent; }
 
 #field {
-  --width: 7px;
-  --height: 7px;
+  --size: 7px;
   --pitch: 11px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  cursor: ew-resize;
+  cursor: grab;
   touch-action: none;
   min-width: 0;
 }
 
 #field.scrolling { cursor: grabbing; }
 
-#field input {
-  width: 100%;
+#field span {
+  display: flex;
+  align-items: center;
   height: var(--pitch);
   flex: none;
-  cursor: inherit;
+  --fill: calc(100% * var(--position));
   --track: linear-gradient(to right, black var(--fill), #ddd var(--fill)) center / 100% 1px no-repeat;
   background: var(--track);
 }
 
-#field input.changed {
+/* Leave empty rows above the first dimension and below the last. */
+#field span[hidden] { visibility: hidden; }
+
+#field span::after {
+  content: "";
+  position: relative;
+  left: calc((100% - var(--size)) * var(--position));
+  width: var(--size);
+  height: var(--size);
+  background: black;
+}
+
+#field .changed {
   background:
     linear-gradient(white, white) var(--start) center / 5px 5px no-repeat,
     linear-gradient(black, black) var(--start) center / 7px 7px no-repeat,
-    var(--track);
+    var(--track),
+    linear-gradient(var(--edit-row), var(--edit-row)) center / 100% var(--size) no-repeat;
 }
 
-#field input.active {
-  --ring: 0 0 0 2px white, 0 0 0 3px black;
-  position: relative;
+#field .active::after {
+  box-shadow: 0 0 0 2px white, 0 0 0 3px black;
   z-index: 1;
 }
 
-section {
-  align-self: start;
-  margin-top: clamp(138px, calc(39svh - 22px), 318px);
-}
-
-.controls {
-  display: grid;
-  grid-template-columns: max-content 26px 24px 44px;
-  align-items: center;
-  font-size: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+@media (prefers-reduced-motion: no-preference) {
+  #field .active::after { animation: pulse 3s ease-in-out infinite; }
+  @keyframes pulse {
+    50% { box-shadow: 0 0 0 3px white, 0 0 0 4px #777; }
+  }
 }
 
 button {
@@ -146,21 +207,24 @@ button {
 }
 
 button:disabled { cursor: default; color: #aaa; }
-#confirm { font-size: 18px; }
-#explanation { margin: 14px 0 0; line-height: 1.3; min-height: 5.2em; }
+
+@media (forced-colors: none) {
+  button, #dimension, #query {
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+header button, #actions button, #finder button { display: grid; place-items: center; width: 44px; }
+button svg { fill: none; stroke: currentColor; stroke-width: 1.2; }
+#explanation { margin: 0 0 0 12px; line-height: 1.3; text-wrap: pretty; }
 
 @media (pointer: coarse) {
-  #field { --pitch: 21px; --width: 9px; --height: 9px; }
+  #field { --pitch: 21px; --size: 9px; }
 }
 
 @media (max-width: 620px) {
-  main {
-    grid-template-columns: minmax(0, 430px);
-    gap: 16px;
-    padding: 18px 14px;
-  }
+  main { padding-inline: 8px; }
+  #explanation { margin: 0; font-size: 15px; }
   .landscape { height: clamp(235px, calc(100svh - 230px), 580px); }
-  section { margin: 0; text-align: center; }
-  .controls { justify-content: center; }
-  #explanation { margin: 8px auto 0; max-width: 296px; text-wrap: balance; }
 }

@@ -2,102 +2,172 @@
 
 const field = document.querySelector("#field");
 const browse = document.querySelector("#dimension");
-const index = document.querySelector("#index");
-const level = document.querySelector("#level");
+const editMarks = document.querySelector("#edit-marks");
+const browseIndex = document.querySelector("#browse-index");
+const finder = document.querySelector("#finder");
+const finderButton = finder.querySelector("button");
+const query = document.querySelector("#query");
+const finderError = document.querySelector("#finder-error");
+const actions = document.querySelector("#actions");
 const minus = document.querySelector("#minus");
 const plus = document.querySelector("#plus");
 const confirmButton = document.querySelector("#confirm");
+const discardButton = document.querySelector("#discard");
 const explanation = document.querySelector("#explanation");
-const promptText = explanation.textContent;
 const dimensions = Number(browse.max);
 const maxLevel = 31;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
-let selected = Math.floor(Math.random() * dimensions);
-let center = selected;
-let half, pitch, handle, drag;
+let selected = 0;
+let half, pitch, drag, hideIndex;
 
-// Illustrative heights for the mock, with the same 32 positions as the grid.
-const initial = Array.from({ length: dimensions }, (_, i) => {
-  const t = i - selected;
-  const wave = .49 + .24 * Math.cos(.214 * t + .38) + .105 * Math.cos(.411 * t + 1.12)
-    + .062 * Math.sin(.691 * t - .52) + .17 * (Math.random() - .5);
-  return clamp(Math.round(wave * maxLevel), 0, maxLevel);
+// Illustrative starting levels for the sliders.
+function randomVector() {
+  const waveOffset = Math.floor(Math.random() * dimensions);
+  return Array.from({ length: dimensions }, (_, i) => {
+    const t = i - waveOffset;
+    const wave = .49 + .24 * Math.cos(.214 * t + .38) + .105 * Math.cos(.411 * t + 1.12)
+      + .062 * Math.sin(.691 * t - .52) + .17 * (Math.random() - .5);
+    return clamp(Math.round(wave * maxLevel), 0, maxLevel);
+  });
+}
+
+let confirmed = randomVector();
+let vector = confirmed.slice();
+
+document.querySelector("#random").addEventListener("click", () => {
+  confirmed = randomVector();
+  vector = confirmed.slice();
+  explanation.textContent = "";
+  updateActions();
+  draw();
 });
-const vector = initial.slice();
 
-function drawRow(row, i, value = vector[i]) {
-  row.value = value;
-  row.style.setProperty("--fill", 100 * value / maxLevel + "%");
-  row.style.setProperty("--start", 100 * initial[i] / maxLevel + "%");
-  row.classList.toggle("changed", initial[i] !== Math.round(value));
-  row.setAttribute("aria-valuetext", Math.round(value) + " of " + maxLevel);
+function drawRow(row, i) {
+  row.hidden = i < 0 || i >= dimensions;
+  if (row.hidden) return;
+  row.setAttribute("aria-label", "Dimension " + (i + 1));
+  row.setAttribute("aria-valuenow", vector[i]);
+  row.style.setProperty("--position", vector[i] / maxLevel);
+  row.style.setProperty("--start", 100 * confirmed[i] / maxLevel + "%");
+  row.classList.toggle("changed", confirmed[i] !== vector[i]);
 }
 
 function controls() {
   browse.value = selected + 1;
-  index.textContent = selected + 1;
-  level.value = vector[selected];
+  browse.setAttribute("aria-valuetext", "Dimension " + (selected + 1) + ", level " + vector[selected]);
   minus.disabled = vector[selected] === 0;
   plus.disabled = vector[selected] === maxLevel;
 }
 
 function draw() {
-  center = clamp(center, half, dimensions - 1 - half);
-  field.parentElement.style.setProperty("--row-offset", (selected - center) * pitch + "px");
   for (let k = 0; k < field.children.length; k++) {
-    const i = center - half + k;
-    const row = field.children[k];
-    row.setAttribute("aria-label", "Dimension " + (i + 1));
-    row.tabIndex = i === selected ? 0 : -1;
-    row.classList.toggle("active", i === selected);
-    drawRow(row, i);
+    drawRow(field.children[k], selected - half + k);
   }
   controls();
 }
 
-// Keep only the visible bank of sliders in the DOM.
+// An odd number of rows keeps the selected dimension in the middle.
 function layout() {
-  const style = getComputedStyle(field);
-  pitch = parseFloat(style.getPropertyValue("--pitch"));
-  handle = parseFloat(style.getPropertyValue("--width"));
+  pitch = parseFloat(getComputedStyle(field).getPropertyValue("--pitch"));
   half = Math.floor((field.clientHeight / pitch - 1) / 2);
   const rows = document.createDocumentFragment();
   for (let k = 0; k < 2 * half + 1; k++) {
-    const row = document.createElement("input");
-    row.type = "range";
-    row.min = 0;
-    row.max = maxLevel;
-    row.step = "any"; // Follow the pointer smoothly and snap on release.
+    const row = document.createElement("span");
+    row.setAttribute("role", "meter");
+    row.setAttribute("aria-valuemin", 0);
+    row.setAttribute("aria-valuemax", maxLevel);
+    if (k === half) row.classList.add("active");
     rows.append(row);
   }
   field.replaceChildren(rows);
-  center = selected;
   draw();
 }
 
 function select(i) {
-  selected = clamp(i, 0, dimensions - 1);
-  center = selected;
+  const next = clamp(i, 0, dimensions - 1);
+  if (next === selected) return;
+  selected = next;
   draw();
-  if (field.contains(document.activeElement)) {
-    field.children[selected - center + half].focus({ preventScroll: true });
-  }
+  showIndex();
 }
 
-function edit(value) {
-  const next = clamp(Math.round(value), 0, maxLevel);
-  if (vector[selected] !== next) {
-    vector[selected] = next;
-    explanation.textContent = promptText;
-  }
-  drawRow(field.children[selected - center + half], selected);
+function showIndex() {
+  browseIndex.textContent = selected + 1;
+  browseIndex.style.setProperty("--position", selected / (dimensions - 1));
+  browseIndex.hidden = false;
+  clearTimeout(hideIndex);
+  hideIndex = setTimeout(() => { browseIndex.hidden = true; }, 1200);
+}
+
+function updateActions() {
+  editMarks.replaceChildren();
+  vector.forEach((value, i) => {
+    if (value === confirmed[i]) return;
+    const mark = document.createElement("span");
+    mark.style.top = 100 * i / (dimensions - 1) + "%";
+    editMarks.append(mark);
+  });
+  const pending = editMarks.childElementCount > 0;
+  actions.hidden = !pending;
+  explanation.hidden = pending;
+}
+
+function step(delta) {
+  vector[selected] += delta;
+  updateActions();
+  drawRow(field.children[half], selected);
   controls();
 }
 
 browse.addEventListener("input", () => select(Number(browse.value) - 1));
-minus.addEventListener("click", () => edit(vector[selected] - 1));
-plus.addEventListener("click", () => edit(vector[selected] + 1));
+browse.addEventListener("click", showIndex);
+
+function closeFinder() {
+  query.hidden = true;
+  query.value = "";
+  finderError.hidden = true;
+  finderButton.setAttribute("aria-expanded", "false");
+}
+
+finder.addEventListener("submit", event => {
+  event.preventDefault();
+  if (query.hidden) {
+    query.hidden = false;
+    finderButton.setAttribute("aria-expanded", "true");
+    query.focus();
+    return;
+  }
+  const text = query.value.trim();
+  if (!text) return closeFinder();
+  const number = Number(text);
+  if (!/^\d+$/.test(text) || number < 1 || number > dimensions) {
+    finderError.hidden = false;
+    query.focus();
+    query.select();
+    return;
+  }
+  if (number === selected + 1) showIndex();
+  else select(number - 1);
+  closeFinder();
+  browse.focus({ preventScroll: true });
+});
+query.addEventListener("input", () => { finderError.hidden = true; });
+finder.addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    closeFinder();
+    finderButton.focus();
+  }
+});
+finder.addEventListener("focusout", event => {
+  if (event.relatedTarget && !finder.contains(event.relatedTarget)) closeFinder();
+});
+document.addEventListener("pointerdown", event => {
+  if (!query.hidden && !finder.contains(event.target)) closeFinder();
+});
+
+minus.addEventListener("click", () => step(-1));
+plus.addEventListener("click", () => step(1));
 
 field.addEventListener("wheel", event => {
   if (event.ctrlKey || !event.deltaY || drag) return;
@@ -109,20 +179,8 @@ field.addEventListener("wheel", event => {
 field.addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.button !== 0 || drag) return;
   event.preventDefault();
-  const rect = field.getBoundingClientRect();
-  const offset = Math.round((event.clientY - rect.top - rect.height / 2) / pitch);
-  const i = center + clamp(offset, -half, half);
-  const left = rect.left + handle / 2;
-  const width = rect.width - handle;
-  const thumb = left + width * vector[i] / maxLevel;
-  const grab = Math.abs(event.clientX - thumb) < (event.pointerType === "touch" ? 18 : 7);
-  drag = {
-    id: event.pointerId, x: event.clientX, y: event.clientY, center, selected,
-    left: grab ? left + event.clientX - thumb : left, width, axis: null
-  };
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY, selected, axis: null };
   field.setPointerCapture(event.pointerId);
-  selected = i;
-  draw();
 });
 
 function move(event) {
@@ -133,43 +191,25 @@ function move(event) {
     drag.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
     field.classList.toggle("scrolling", drag.axis === "y");
   }
-  if (drag.axis === "y") {
-    select(drag.center - Math.round(dy / pitch));
-  } else if (drag.axis === "x") {
-    const value = clamp((event.clientX - drag.left) / drag.width, 0, 1) * maxLevel;
-    drawRow(field.children[selected - center + half], selected, value);
-    level.value = Math.round(value);
-  }
+  if (drag.axis === "y") select(drag.selected - Math.round(dy / pitch));
 }
 
 field.addEventListener("pointermove", move);
 field.addEventListener("pointerup", event => {
   if (!drag || event.pointerId !== drag.id) return;
   move(event);
-  if (drag.axis !== "y") edit((event.clientX - drag.left) / drag.width * maxLevel);
   drag = null;
   field.classList.remove("scrolling");
 });
 
 function cancelDrag() {
   if (!drag) return;
-  selected = drag.selected;
-  center = drag.center;
+  select(drag.selected);
   drag = null;
   field.classList.remove("scrolling");
-  draw();
 }
 field.addEventListener("lostpointercapture", cancelDrag);
 field.addEventListener("pointercancel", cancelDrag);
-
-// Also handle changes made by assistive technology and native range controls.
-field.addEventListener("input", event => {
-  if (drag) return;
-  selected = center - half + Array.prototype.indexOf.call(field.children, event.target);
-  const value = event.target.valueAsNumber;
-  draw();
-  edit(value);
-});
 
 const samples = [
   "The passage describes the line left on a harbour wall by the receding tide.",
@@ -193,7 +233,7 @@ function mockNLA() {
 }
 
 function confirmVector() {
-  if (drag) return;
+  if (drag || actions.hidden) return;
   // One base-32 digit per dimension uniquely identifies the complete vector.
   const key = "dimensions:mock:v1:" + vector.map(v => v.toString(32)).join("");
   let text = cache.get(key);
@@ -206,26 +246,40 @@ function confirmVector() {
     cache.set(key, text);
   }
   previous = text;
+  confirmed = vector.slice();
+  updateActions();
   explanation.textContent = text;
+  draw();
+}
+
+function discardChanges() {
+  if (drag || actions.hidden) return;
+  vector = confirmed.slice();
+  updateActions();
+  draw();
 }
 
 confirmButton.addEventListener("click", confirmVector);
+discardButton.addEventListener("click", discardChanges);
 document.addEventListener("keydown", event => {
+  if (event.target === query) return;
   if (event.altKey || event.ctrlKey || event.metaKey || drag) return;
   switch (event.key.toLowerCase()) {
     case "v": if (!event.repeat) confirmVector(); break;
-    case "+": case "=": edit(vector[selected] + 1); break;
-    case "-": edit(vector[selected] - 1); break;
+    case "x": if (!event.repeat) discardChanges(); break;
+    case "+": plus.click(); break;
+    case "-": minus.click(); break;
     case "arrowup": select(selected - 1); break;
     case "arrowdown": select(selected + 1); break;
-    case "arrowleft": edit(vector[selected] - 1); break;
-    case "arrowright": edit(vector[selected] + 1); break;
     default: return;
   }
   event.preventDefault();
 });
 
 layout();
+window.addEventListener("pageshow", event => {
+  if (event.persisted) select(0);
+});
 new ResizeObserver(() => {
   cancelDrag();
   layout();
