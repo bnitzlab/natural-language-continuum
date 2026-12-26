@@ -1,6 +1,6 @@
 # The natural language continuum
 
-Explore Qwen2.5-7B-Instruct’s layer 20 activation space by adjusting one slider per dimension. The prototype in `interface/` uses sample explanations cached in the browser. The planned [activation verbalizer](https://huggingface.co/kitft/nla-qwen2.5-7b-L20-av) will describe the full vector in natural language.
+[Explore Qwen2.5-7B-Instruct’s layer 20 activation space](https://bnitzlab.github.io/natural-language-continuum/) by adjusting one slider per dimension. Select ✓ or press V to ask the [activation verbalizer](https://huggingface.co/kitft/nla-qwen2.5-7b-L20-av) to describe the full vector. Export and import the 3,584 integer positions as a JSON array to revisit a point.
 
 ## Slider levels
 
@@ -24,15 +24,7 @@ Use only [`av_sft_shuf.full.parquet`](https://huggingface.co/datasets/Yooniel/qw
 
 Run this once on CPU. The demo uses only the saved bounds at runtime. Keep them fixed so cached coordinates retain their meaning across visits.
 
-## Interface
-
-- The unlinked BNITZ rosette sits above Random, Import and Export. Random replaces the vector while keeping the selected dimension. Import and Export are disabled placeholders.
-- Start on dimension 1 with a random vector. Scroll, drag vertically, use the vertical slider or press ↑ and ↓ to select a dimension. The selected row stays centered and its index appears beside the slider handle for 1.2 seconds after movement stops. Click or tap the handle to show the index again.
-- To jump to a dimension, tap the magnifying glass below the left slider, enter a number (1–3584) and press Enter or tap the icon again.
-- Only the + and − buttons or keys change the selected level, one step at a time.
-- Mark each pending edit with a pale blue row and a darker blue tick on the left navigation track. Show ✓ and × to the right of the sliders while editing. Click ✓ or press V to confirm the whole vector and show its explanation in the same space. Click × or press X to restore the last confirmed vector and its explanation.
-
-## Planned shared history
+## Shared history
 
 **Generate once per full vector, globally.** Every visitor shares the same persistent cache. The complete set of 3,584 positions identifies a point.
 
@@ -41,6 +33,8 @@ Run this once on CPU. The demo uses only the saved bounds at runtime. Keep them 
 
 ## Hosting
 
+GitHub Pages publishes `interface/` on pushes to `main`. The Cloudflare Worker in `api/` uses one Durable Object per point. It converts slider positions to raw activation values using `interface/bounds.bin`. Only the verbalizer rescales the vector for embedding injection, as specified by the checkpoint. The API limits new generations to 12 per minute per IP at each Cloudflare location. Cached reads are unrestricted.
+
 Run only the [15.2 GB verbalizer](https://huggingface.co/kitft/nla-qwen2.5-7b-L20-av/tree/main) on Runpod Serverless. Use an RTX A5000 (24 GB), zero minimum workers, one maximum worker and a 60-second idle timeout.
 
-Allow roughly 30 seconds for a cold start and [3–4 seconds for a 150-token explanation](https://www.runpod.io/articles/guides/best-gpu-for-llm-inference) once loaded. At [\$0.75 per GPU hour](https://www.runpod.io/pricing), 100 visits averaging 1.5–4 billed minutes each would cost about **\$2–5 per month** in compute. These are planning estimates.
+The first deployment test took 103 seconds in the queue and 4.9 seconds to generate the explanation. At [\$0.75 per GPU hour](https://www.runpod.io/pricing), 100 visits averaging 1.5–4 billed minutes each would cost about **\$2–5 per month** in compute. This is a planning estimate.

@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The natural language continuum</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css?v=17">
-  <script src="app.js?v=14" defer></script>
+  <link rel="icon" href="bnitz-rosette.svg">
+  <link rel="stylesheet" href="style.css?v=18">
+  <script src="app.js?v=15" defer></script>
 </head>
 <body>
   <main>
@@ -18,16 +18,18 @@
           <path d="M6 6h.01M14 6h.01M10 10h.01M6 14h.01M14 14h.01" stroke-width="2.1" stroke-linecap="round"/>
         </svg>
       </button>
-      <button type="button" aria-label="Import vector" disabled>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+      <button id="import" type="button" aria-label="Import vector">
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
           <path d="M3 12v5h14v-5M10 2v10M6 8l4 4 4-4"/>
         </svg>
       </button>
-      <button type="button" aria-label="Export vector" disabled>
+      <button id="export" type="button" aria-label="Export vector">
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
           <path d="M3 12v5h14v-5M10 13V3M6 7l4-4 4 4"/>
         </svg>
       </button>
+      <span role="alert" id="file-error"></span>
     </header>
     <div class="landscape">
       <input id="dimension" type="range" min="1" max="3584" value="1" step="1" autocomplete="off" aria-label="Browse dimensions" aria-describedby="instructions">
@@ -45,6 +47,7 @@
       <button id="plus" type="button" aria-label="Increase by one" aria-keyshortcuts="+">+</button>
     </div>
     <section aria-label="Vector changes and explanation">
+      <p id="explanation" aria-live="polite" aria-atomic="true"></p>
       <div id="actions" hidden>
         <button id="confirm" type="button" aria-label="Confirm changes (V)" aria-keyshortcuts="V">
           <svg width="16" height="16" aria-hidden="true"><path d="M2 8l4 4 8-8"/></svg>
@@ -53,8 +56,7 @@
           <svg width="16" height="16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg>
         </button>
       </div>
-      <p id="explanation" aria-live="polite" aria-atomic="true"></p>
-      <p id="instructions" hidden>Up and down select a dimension. Plus and minus change its level from 0 to 31. Press V to confirm changes or X to discard them.</p>
+      <p id="instructions" hidden>Up and down select a dimension. Plus and minus change its level from 0 to 31. Press V to explain all 3,584 levels or X to discard edits. Export and import vectors as JSON.</p>
     </section>
   </main>
 </body>

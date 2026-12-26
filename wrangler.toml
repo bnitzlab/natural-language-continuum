@@ -1,0 +1,26 @@
+name = "bnitz-continuum"
+main = "api/worker.mjs"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+RUNPOD_ENDPOINT = "66fm9i7gmphd0c"
+
+[[rules]]
+type = "Data"
+globs = ["**/*.bin"]
+fallthrough = true
+
+[[durable_objects.bindings]]
+name = "POINTS"
+class_name = "Point"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Point"]
+
+[[ratelimits]]
+name = "GENERATIONS"
+namespace_id = "358420"
+simple = { limit = 12, period = 60 }

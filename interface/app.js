@@ -21,7 +21,7 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 let selected = 0;
 let half, pitch, drag, hideIndex;
 
-// Illustrative starting levels for the sliders.
+// Randomize the starting contour without changing the selected dimension.
 function randomVector() {
   const waveOffset = Math.floor(Math.random() * dimensions);
   return Array.from({ length: dimensions }, (_, i) => {
@@ -35,12 +35,50 @@ function randomVector() {
 let confirmed = randomVector();
 let vector = confirmed.slice();
 
-document.querySelector("#random").addEventListener("click", () => {
-  confirmed = randomVector();
-  vector = confirmed.slice();
-  explanation.textContent = "";
+const api = "https://bnitz-continuum.enricobottazzi.workers.dev";
+const file = document.querySelector("#file");
+const fileError = document.querySelector("#file-error");
+const cache = new Map();
+let controller;
+let confirmedText = "";
+
+function replaceVector(next) {
+  controller?.abort();
+  controller = null;
+  confirmed = next;
+  vector = next.slice();
+  confirmedText = "";
+  fileError.textContent = "";
   updateActions();
   draw();
+}
+
+document.querySelector("#random").addEventListener("click", () => replaceVector(randomVector()));
+
+document.querySelector("#export").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(vector)], { type: "application/json" }));
+  link.download = "continuum.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
+document.querySelector("#import").addEventListener("click", () => file.click());
+file.addEventListener("change", async () => {
+  const input = file.files[0];
+  if (!input) return;
+  file.value = "";
+  try {
+    if (input.size > 65536) throw new Error();
+    const next = JSON.parse(await input.text());
+    if (!Array.isArray(next) || next.length !== dimensions ||
+        !next.every(n => Number.isInteger(n) && n >= 0 && n <= maxLevel)) throw new Error();
+    replaceVector(next);
+    // A file can retrieve a saved point, but never start a paid job on its own.
+    explain(false);
+  } catch {
+    fileError.textContent = "Choose a JSON array of 3,584 levels from 0 to 31.";
+  }
 });
 
 function drawRow(row, i) {
@@ -100,7 +138,9 @@ function showIndex() {
   hideIndex = setTimeout(() => { browseIndex.hidden = true; }, 1200);
 }
 
-function updateActions() {
+function updateActions(message = "") {
+  controller?.abort();
+  controller = null;
   editMarks.replaceChildren();
   vector.forEach((value, i) => {
     if (value === confirmed[i]) return;
@@ -109,11 +149,15 @@ function updateActions() {
     editMarks.append(mark);
   });
   const pending = editMarks.childElementCount > 0;
-  actions.hidden = !pending;
-  explanation.hidden = pending;
+  actions.hidden = !pending && !!confirmedText;
+  confirmButton.hidden = false;
+  discardButton.hidden = !pending;
+  explanation.textContent = message || (pending ? "" : confirmedText);
+  explanation.parentElement.scrollTop = 0;
 }
 
 function step(delta) {
+  fileError.textContent = "";
   vector[selected] += delta;
   updateActions();
   drawRow(field.children[half], selected);
@@ -211,49 +255,57 @@ function cancelDrag() {
 field.addEventListener("lostpointercapture", cancelDrag);
 field.addEventListener("pointercancel", cancelDrag);
 
-const samples = [
-  "The passage describes the line left on a harbour wall by the receding tide.",
-  "The dark band on the stone shows where the water was a few hours earlier.",
-  "The water has fallen far enough to reveal a flight of steps cut into the harbour wall.",
-  "A child counts the steps that appear as the tide goes out.",
-  "The speaker remembers the exact step from which they used to jump into the sea.",
-  "Someone is trying to work out how much time remains before the tide turns.",
-  "The same piece of ground appears as land on one map and as water on another.",
-  "The writer is looking for a way to draw a coastline that changes twice a day."
-];
-const cache = new Map();
-let previous;
-
-function mockNLA() {
-  let sample;
-  do {
-    sample = samples[Math.floor(Math.random() * samples.length)];
-  } while (sample === previous);
-  return sample;
+async function explain(create) {
+  if (drag || actions.hidden || controller) return;
+  const key = vector.map(v => v.toString(32)).join("");
+  controller = new AbortController();
+  const { signal } = controller;
+  let text = cache.get(key);
+  let path = create ? "/explain" : "/status";
+  const started = Date.now();
+  let message = "Couldn’t load an explanation. Try again.";
+  try {
+    confirmButton.hidden = true;
+    explanation.textContent = create ? "Generating…" : "Checking…";
+    while (!text) {
+      signal.throwIfAborted();
+      const response = await fetch(api + path, {
+        method: "POST", body: key, signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+      });
+      if (response.status === 404 && !create) {
+        if (!signal.aborted) updateActions();
+        return;
+      }
+      if (response.status === 429) message = "Try again in a minute.";
+      if (response.status === 503) message = "The verbalizer is offline.";
+      if (!response.ok) throw new Error();
+      if (response.status === 202) {
+        path = "/status";
+        explanation.textContent = Date.now() - started > 10000
+          ? "Generating… A cold start can take a couple of minutes." : "Generating…";
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        continue;
+      }
+      text = (await response.json()).explanation;
+      if (typeof text !== "string" || !text.trim()) throw new Error();
+      cache.set(key, text);
+    }
+    if (signal.aborted) return;
+    confirmed = vector.slice();
+    confirmedText = text;
+    updateActions();
+    draw();
+  } catch {
+    if (!signal.aborted) updateActions(message);
+  }
 }
 
 function confirmVector() {
-  if (drag || actions.hidden) return;
-  // One base-32 digit per dimension uniquely identifies the complete vector.
-  const key = "dimensions:mock:v1:" + vector.map(v => v.toString(32)).join("");
-  let text = cache.get(key);
-  if (!text) {
-    try { text = localStorage.getItem(key); } catch { /* Storage may be disabled. */ }
-    if (!text) {
-      text = mockNLA();
-      try { localStorage.setItem(key, text); } catch { /* Use the in-memory cache. */ }
-    }
-    cache.set(key, text);
-  }
-  previous = text;
-  confirmed = vector.slice();
-  updateActions();
-  explanation.textContent = text;
-  draw();
+  explain(true);
 }
 
 function discardChanges() {
-  if (drag || actions.hidden) return;
+  if (drag || actions.hidden || discardButton.hidden) return;
   vector = confirmed.slice();
   updateActions();
   draw();
@@ -277,6 +329,7 @@ document.addEventListener("keydown", event => {
 });
 
 layout();
+updateActions();
 window.addEventListener("pageshow", event => {
   if (event.persisted) select(0);
 });
